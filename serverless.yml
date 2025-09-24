@@ -1,0 +1,80 @@
+org: souzdev
+service: shippify-matching
+frameworkVersion: '4'
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: sa-east-1
+  stage: ${opt:stage, 'dev'}
+
+  httpApi:
+    cors: true
+
+  environment:
+    BUCKET_NAME: shippify-matching-${sls:stage}-${aws:accountId}
+    PUBLIC_REGION: sa-east-1
+
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - s3:PutObject
+            - s3:GetObject
+          Resource:
+            - arn:aws:s3:::${self:provider.environment.BUCKET_NAME}/*
+
+functions:
+  matching:
+    handler: src/handler.main
+    events:
+      - httpApi:
+          path: /matching
+          method: post
+
+package:
+  patterns:
+    - '!node_modules/.bin/**'
+    - '!**/*.test.*'
+    - '!**/__tests__/**'
+
+custom:
+  esbuild:
+    bundle: true
+    minify: true
+    sourcemap: false
+    target: node20
+    platform: node
+    external: []
+
+resources:
+  Resources:
+    ResultsBucket:
+      Type: AWS::S3::Bucket
+      Properties:
+        BucketName: ${self:provider.environment.BUCKET_NAME}
+        OwnershipControls:
+          Rules:
+            - ObjectOwnership: BucketOwnerEnforced
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+
+    ResultsBucketPolicy:
+      Type: AWS::S3::BucketPolicy
+      Properties:
+        Bucket: !Ref ResultsBucket
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Sid: AllowPutGetFromLambdaRole
+              Effect: Allow
+              Principal:
+                AWS: !GetAtt IamRoleLambdaExecution.Arn
+              Action:
+                - s3:PutObject
+                - s3:GetObject
+              Resource: !Sub arn:aws:s3:::${self:provider.environment.BUCKET_NAME}/*
